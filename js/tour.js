@@ -1,9 +1,9 @@
 // Tour de contrôle (Ultra-Admin) : familles, clés, parrainage, réglages. Pour l'administration seule.
 // Démo : même navigateur que l'app famille, donc mêmes données (localStorage).
-import * as D from './store.js?v=21';
-import { nomNiveau, CYCLES, cycleDe } from './programme.js?v=21';
-import { esc, logo, ic, toast, copier, lignesDuPdf } from './ui.js?v=21';
-import { lireProgramme, consigne, lisezMoi, zip, detecterMatieres, slug } from './echange.js?v=21';
+import * as D from './store.js?v=22';
+import { nomNiveau, CYCLES, cycleDe } from './programme.js?v=22';
+import { esc, logo, ic, toast, copier, lignesDuPdf } from './ui.js?v=22';
+import { lireProgramme, consigne, lisezMoi, zip, detecterMatieres, slug } from './echange.js?v=22';
 
 const $app = document.getElementById('app');
 const TI = {
@@ -213,13 +213,29 @@ const etatNiv = (n) => { const st = D.etatNiveau(n); const src = D.sourceCycle(c
   if (src || (imp && imp.niveau === n)) return { k: 'prep', l: 'En préparation', p: 50 };
   return { k: 'demarrer', l: 'À démarrer', p: st.chap ? 12 : 4 }; };
 const etatPuce = (st, n) => { const e = n ? etatNiv(n) : st.publie ? { k: 'pret', l: 'Prêt', p: 100 } : { k: 'demarrer', l: 'À démarrer', p: 8 }; return `<span class="etat-j ${e.k}"><i><i style="width:${e.p}%"></i></i>${e.l}</span>`; };
+// Une matière, modifiable partout dans la tour : nom et couleur ; retirer d'une classe, ou supprimer partout
+function ligneMatiere(id, { niveau, info } = {}) {
+  const m = D.matiere(id);
+  return `<details class="mat-ligne"><summary><span class="ligne" style="gap:8px;flex:1;min-width:0"><i class="point" style="background:${m.couleur}"></i><b class="mat-nom">${esc(m.nom)}</b></span>${info ? `<span class="small muted">${info}</span>` : ''}<span class="lien small">Modifier</span></summary>
+    <form class="pile mat-form" data-form="matiere" data-m="${esc(id)}" style="gap:10px">
+      <div class="ligne" style="gap:10px;flex-wrap:nowrap"><label class="champ" style="flex:1"><span>Nom</span><input class="entree" name="nom" value="${esc(m.nom)}" required maxlength="60"></label>
+        <label class="champ"><span>Couleur</span><input class="entree couleur" type="color" name="couleur" value="${esc(m.couleur)}"></label></div>
+      <div class="ligne" style="gap:8px"><button class="btn petit" type="submit">Enregistrer</button>
+        ${niveau ? `<button class="btn blanc petit" type="button" data-act="mat-retirer" data-m="${esc(id)}" data-n="${niveau}">Retirer de ${esc(nomNiveau(niveau))}</button>` : ''}
+        <button class="lien small" type="button" data-act="mat-supprimer" data-m="${esc(id)}" style="color:var(--rouge-t)">Supprimer partout</button></div>
+    </form></details>`;
+}
 function pageProgrammes() {
   return `<header class="tete"><span class="muted">Le programme reçu par les familles, classe par classe</span><div class="titre-tuto"><h1>Programme</h1><a class="pill-tuto" href="#/programme/tuto">${ti('doc', 16)} Voir le tuto</a></div></header>
     <div class="pile" style="gap:12px;max-width:920px">${CYCLES.map((c) => { const prets = c.niveaux.filter(([n]) => D.etatNiveau(n).publie).length;
       return `<details class="cycle" data-cycle="${c.id}" ${cyclesOuverts.has(c.id) ? 'open' : ''}><summary><span class="fleche" aria-hidden="true">${ti('chev', 16)}</span><span style="flex:1"><strong>${esc(c.nom)}</strong> <span class="muted">· ${esc(c.groupe)} (${c.niveaux.map((x) => x[0]).join(', ')})</span></span>
         <span class="small muted">${prets} prêt${prets > 1 ? 's' : ''} sur ${c.niveaux.length}</span></summary>
         <div class="classes">${c.niveaux.map(([n, nom]) => { const st = D.etatNiveau(n);
-          return `<a class="classe" href="#/programme/${n}"><b>${esc(nom)}</b><span class="small muted">${pl(st.mats.length, 'matière')} · ${pl(st.chap, 'chapitre')}${st.ex ? ' · ' + pl(st.ex, 'exercice') : ''}</span>${etatPuce(st, n)}${ti('chev', 16)}</a>`; }).join('')}</div></details>`; }).join('')}</div>`;
+          return `<a class="classe" href="#/programme/${n}"><b>${esc(nom)}</b><span class="small muted">${pl(st.mats.length, 'matière')} · ${pl(st.chap, 'chapitre')}${st.ex ? ' · ' + pl(st.ex, 'exercice') : ''}</span>${etatPuce(st, n)}${ti('chev', 16)}</a>`; }).join('')}</div></details>`; }).join('')}
+    <details class="cycle" data-cycle="matieres" ${cyclesOuverts.has('matieres') ? 'open' : ''}><summary><span class="fleche" aria-hidden="true">${ti('chev', 16)}</span><span style="flex:1"><strong>Toutes les matières</strong> <span class="muted">· renommer, changer la couleur, supprimer</span></span><span class="small muted">${pl(Object.keys(D.matieresCatalogue()).length, 'matière')}</span></summary>
+      <div class="pile" style="gap:8px;padding:4px 16px 16px">${Object.keys(D.matieresCatalogue()).sort((a, b) => D.matiere(a).nom.localeCompare(D.matiere(b).nom, 'fr')).map((id) => {
+        const cl = CYCLES.flatMap((c) => c.niveaux.map((x) => x[0])).filter((n) => D.matieresDuNiveau(n).includes(id));
+        return ligneMatiere(id, { info: cl.length ? cl.join(', ') : 'aucune classe' }); }).join('')}</div></details></div>`;
 }
 
 // ---------- Tuto illustré : charger un programme de A à Z ----------
@@ -267,7 +283,8 @@ function pageNiveau(n, q) {
     <nav class="etapes-prog" aria-label="Étapes">${etapes.map(([k, l]) => { const fait = (k === 1 && !!src) || (k === 2 && !!src && e === 3) || (k === 3 && !!st.publie && !imp); return `<a href="#/programme/${n}?e=${k}" ${k === e ? 'aria-current="step"' : ''} class="${fait ? 'fait' : ''}"><b>${fait ? ti('coche', 15) : k}</b>${l}</a>`; }).join('')}</nav>`;
   if (e === 1) return tete + `<div class="g2">
     <section class="carte"><h2>Ce que l'app contient pour ${esc(nomNiveau(n))}</h2>
-      <div class="pile" style="gap:6px">${st.mats.map((x) => `<div class="entre small"><span class="ligne" style="gap:8px"><i class="point" style="background:${M(x.m).couleur}"></i>${esc(M(x.m).nom)}</span><span class="muted">${pl(x.chap, 'chapitre')} · ${pl(x.ex, 'exercice')}</span></div>`).join('')}</div>
+      <div class="pile" style="gap:6px">${st.mats.length ? st.mats.map((x) => ligneMatiere(x.m, { niveau: n, info: pl(x.chap, 'chapitre') + ' · ' + pl(x.ex, 'exercice') })).join('') : '<p class="small muted">Aucune matière pour cette classe.</p>'}</div>
+      <p class="small muted">Touchez une matière pour la renommer, changer sa couleur, la retirer de cette classe ou la supprimer partout.</p>
       <p class="small muted">${st.publie ? `Publié le ${D.dateCourte(st.publie.le)} (${st.publie.par === 'import' ? 'importé' : 'livré avec l\'app'}).` : 'Programme de démarrage (objectifs Éducation nationale, peu d\'exercices).'}</p></section>
     <section class="carte"><h2>Document officiel (facultatif)</h2>
       <p class="small muted">Le programme Éducol du ${esc(c.nom)} (${c.niveaux.map((x) => x[1]).join(', ')}), en PDF ou en texte. Il est mis dans le dossier de l'étape 2 pour que l'IA s'appuie dessus. Sans document, la consigne renvoie l'IA vers le programme officiel publié sur eduscol.education.fr.</p>
@@ -391,6 +408,16 @@ const ACT = {
   'consigne-copier'(el) { copier(texteConsigne(el.dataset.n, el.dataset.m)); },
   'src-detecter'(el) { const src = D.sourceCycle(el.dataset.c); D.majMatieresSource(el.dataset.c, detecterMatieres(src.texte, D.matieresCatalogue())); toast('Détection relancée'); rendre(); },
   'src-retirer-m'(el) { const src = D.sourceCycle(el.dataset.c); const l = src.matieres.slice(); l.splice(Number(el.dataset.i), 1); D.majMatieresSource(el.dataset.c, l); rendre(); },
+  'mat-retirer'(el) {
+    const m = D.matiere(el.dataset.m), n = el.dataset.n;
+    if (!confirm(`Retirer « ${m.nom} » de ${nomNiveau(n)} ? Ses chapitres de ${nomNiveau(n)} seront effacés, et la matière disparaîtra chez les enfants de cette classe (les autres classes la gardent). Republier cette matière pour ${nomNiveau(n)} la remettra.`)) return;
+    D.retirerMatiereNiveau(el.dataset.m, n); toast(`« ${m.nom} » retirée de ${nomNiveau(n)}`); rendre();
+  },
+  'mat-supprimer'(el) {
+    const m = D.matiere(el.dataset.m);
+    if (!confirm(`Supprimer « ${m.nom} » partout ? Ses chapitres et exercices de toutes les classes seront effacés, et elle disparaîtra chez tous les enfants. C'est définitif.`)) return;
+    D.supprimerMatiere(el.dataset.m); toast(`« ${m.nom} » supprimée`); rendre();
+  },
   'source-retirer'(el) { if (confirm('Retirer ce document ?')) { D.majSourceCycle(el.dataset.c, null); rendre(); } },
   publier(el) {
     const n = el.dataset.n; if (!imp || imp.niveau !== n) return;
@@ -407,6 +434,7 @@ const ACT = {
   inter(el) { const k = el.dataset.k; D.majReglages({ [k]: !D.reglages()[k] }); rendre(); }
 };
 const FORMS = {
+  matiere(fd, form) { D.majMatiere(form.dataset.m, { nom: fd.get('nom'), couleur: fd.get('couleur') }); toast('Matière enregistrée'); rendre(); },
   async ouvrir(fd) { if (!(await D.ouvrirTour(fd.get('cle')))) throw new Error('Clé incorrecte.'); rendre(); },
   cles(fd) {
     const du = fd.get('du'), au = fd.get('au');

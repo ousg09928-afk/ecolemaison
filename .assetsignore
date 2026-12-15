@@ -1,0 +1,10 @@
+# fichiers du dépôt qui ne doivent jamais être servis
+.git
+.github
+server
+tests
+wrangler.toml
+.assetsignore
+.wrangler
+node_modules
+*.md

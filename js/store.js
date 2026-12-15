@@ -3,9 +3,9 @@
 // - SERVEUR (Cloudflare, server/worker.js) : au démarrage, l'app charge seulement ce que la personne connectée a le droit de voir,
 //   sous la même forme ; les écrans restent synchrones ; chaque changement est renvoyé au serveur (par morceaux, ceux qui ont changé).
 //   Connexion, inscription, activation d'une clé et demande de récompense sont décidées par le serveur.
-import { OBJECTIFS, MATIERES, CYCLES, cycleDe } from './programme.js?v=21';
-import { PROGRAMMES } from './programmes-defaut.js?v=21';
-import { objectifsDepuis, reponseAuto } from './echange.js?v=21';
+import { OBJECTIFS, MATIERES, CYCLES, cycleDe } from './programme.js?v=22';
+import { PROGRAMMES } from './programmes-defaut.js?v=22';
+import { objectifsDepuis, reponseAuto } from './echange.js?v=22';
 
 const CLE = 'eam-demo-v6';
 const CLE_SESSION = 'eam-session-v1';
@@ -66,6 +66,7 @@ export async function demarrer() {
   if (role === 'famille' && (!s || s.fid !== etat.moi)) ouvrirSession({ fid: etat.moi, profil: null });
   if (role !== 'famille' && role !== 'spectateur' && s && !TOUR) fermerSession(true);
   envoye = morceaux();
+  if (role === 'famille' && nettoyerEnfants(etat)) planifier(); // une matière retirée par la tour disparaît aussi chez les enfants
   window.addEventListener('pagehide', () => { if (minuterie) { clearTimeout(minuterie); vider(); } });
   return true;
 }
@@ -102,6 +103,7 @@ function lire() {
   if (!etat.catalogue.programmes) { installerDefauts(etat.catalogue); ecrire(); } // programmes livrés par défaut
   if (!etat.reponses) { ajouterReponses(etat); etat.reponses = 1; ecrire(); } // réponses pour le parent (ajoutées sans rien effacer)
   if (!etat.reglages.annee) { etat.reglages.annee = anneeScolaire().nom; ecrire(); }
+  if (nettoyerEnfants(etat)) ecrire();
   for (const f of etat.familles) for (const e of f.enfants) if (!e.annee) { e.annee = etat.reglages.annee; e.archives = e.archives || []; ecrire(); }
   return etat;
 }
@@ -220,17 +222,42 @@ export function matiere(id, f) {
   if (p) return { nom: p.nom, long: p.nom, couleur: p.couleur, cycles: [], perso: true };
   return { nom: id, long: id, couleur: '#8A94AD', cycles: [] };
 }
-export function matieresDuNiveau(niveau) { const c = cycleDe(niveau).id; return Object.keys(cat().matieres).filter((id) => cat().matieres[id].cycles.includes(c)); }
+// Une matière vaut pour un cycle ; la tour peut la retirer d'une seule classe (masque)
+export function matieresDuNiveau(niveau) { const c = cycleDe(niveau).id; return Object.keys(cat().matieres).filter((id) => cat().matieres[id].cycles.includes(c) && !(cat().matieres[id].masque || []).includes(niveau)); }
 export function matieresPossibles(enfant, f) { return matieresDuNiveau(enfant.niveau).concat((f?.matieresPerso || []).map((m) => m.id)); }
 export function ajouterMatiere({ nom, couleur, cycles }) {
   let id = idDe(nom); while (cat().matieres[id]) id += '-2';
   cat().matieres[id] = { nom, long: nom, couleur: couleur || '#2F5BEA', cycles: cycles || [], officiel: false }; ecrire(); return id;
 }
-export function majMatiere(id, ch) { Object.assign(cat().matieres[id], ch); if (ch.nom) cat().matieres[id].long = ch.nom; ecrire(); }
-export function supprimerMatiere(id) {
-  delete cat().matieres[id]; cat().objectifs = cat().objectifs.filter((o) => o.matiere !== id);
-  for (const f of lire().familles) for (const e of f.enfants) e.matieres = e.matieres.filter((m) => m !== id);
+export function majMatiere(id, ch) {
+  const m = cat().matieres[id]; if (!m) return;
+  if (ch.nom !== undefined) { const n = String(ch.nom).trim(); if (!n) throw new Error('Donnez un nom à la matière.'); m.nom = n; m.long = n; }
+  if (ch.couleur) m.couleur = ch.couleur;
   ecrire();
+}
+// Supprimer une matière partout : ses chapitres de toutes les classes, et chez les enfants
+export function supprimerMatiere(id) {
+  const c = cat(); delete c.matieres[id]; c.objectifs = c.objectifs.filter((o) => o.matiere !== id);
+  for (const p of Object.values(c.programmes || {})) if (p.publie && p.publie.matieres) delete p.publie.matieres[id];
+  nettoyerEnfants(); ecrire();
+}
+// Retirer une matière d'une seule classe : ses chapitres de cette classe partent, les autres classes la gardent
+export function retirerMatiereNiveau(id, niveau) {
+  const c = cat(); const m = c.matieres[id]; if (!m) return;
+  m.masque = [...new Set([...(m.masque || []), niveau])];
+  c.objectifs = c.objectifs.filter((o) => !(o.niveau === niveau && o.matiere === id));
+  const p = c.programmes[niveau]; if (p && p.publie && p.publie.matieres) delete p.publie.matieres[id];
+  nettoyerEnfants(); ecrire();
+}
+// Un enfant ne garde que les matières qui existent pour sa classe (et celles créées par sa famille)
+function nettoyerEnfants(e0) {
+  const s = e0 || lire(); let change = false;
+  for (const f of s.familles || []) for (const e of f.enfants || []) {
+    if (!Array.isArray(e.matieres) || !cycleDe(e.niveau)) continue;
+    const ok = new Set(matieresDuNiveau(e.niveau).concat((f.matieresPerso || []).map((m) => m.id)));
+    const l = e.matieres.filter((m) => ok.has(m)); if (l.length !== e.matieres.length) { e.matieres = l; change = true; }
+  }
+  return change;
 }
 export const objectifsCatalogue = () => cat().objectifs;
 
@@ -241,6 +268,7 @@ function remplacer(catalogue, niveau, bloc) {
   const c = cycleDe(niveau).id;
   if (!catalogue.matieres[bloc.matiere]) catalogue.matieres[bloc.matiere] = { nom: bloc.nom, long: bloc.nom, couleur: '#2F5BEA', cycles: [c], officiel: false };
   else if (!catalogue.matieres[bloc.matiere].cycles.includes(c)) catalogue.matieres[bloc.matiere].cycles.push(c);
+  const mq = catalogue.matieres[bloc.matiere].masque; if (mq) catalogue.matieres[bloc.matiere].masque = mq.filter((x) => x !== niveau); // republier la remet dans la classe
   catalogue.objectifs = catalogue.objectifs.filter((o) => !(o.niveau === niveau && o.matiere === bloc.matiere)).concat(objectifsDepuis(niveau, bloc.matiere, bloc.chapitres));
 }
 function installerDefauts(catalogue) {

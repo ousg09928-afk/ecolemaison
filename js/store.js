@@ -3,9 +3,9 @@
 // - SERVEUR (Cloudflare, server/worker.js) : au démarrage, l'app charge seulement ce que la personne connectée a le droit de voir,
 //   sous la même forme ; les écrans restent synchrones ; chaque changement est renvoyé au serveur (par morceaux, ceux qui ont changé).
 //   Connexion, inscription, activation d'une clé et demande de récompense sont décidées par le serveur.
-import { OBJECTIFS, MATIERES, CYCLES, cycleDe } from './programme.js?v=22';
-import { PROGRAMMES } from './programmes-defaut.js?v=22';
-import { objectifsDepuis, reponseAuto } from './echange.js?v=22';
+import { OBJECTIFS, MATIERES, CYCLES, cycleDe } from './programme.js?v=23';
+import { PROGRAMMES } from './programmes-defaut.js?v=23';
+import { objectifsDepuis, reponseAuto } from './echange.js?v=23';
 
 const CLE = 'eam-demo-v6';
 const CLE_SESSION = 'eam-session-v1';
@@ -66,7 +66,7 @@ export async function demarrer() {
   if (role === 'famille' && (!s || s.fid !== etat.moi)) ouvrirSession({ fid: etat.moi, profil: null });
   if (role !== 'famille' && role !== 'spectateur' && s && !TOUR) fermerSession(true);
   envoye = morceaux();
-  if (role === 'famille' && nettoyerEnfants(etat)) planifier(); // une matière retirée par la tour disparaît aussi chez les enfants
+  if (role === 'famille' && (nettoyerEnfants(etat) | ajouterNouvelles(etat))) planifier(); // une matière retirée par la tour disparaît aussi chez les enfants
   window.addEventListener('pagehide', () => { if (minuterie) { clearTimeout(minuterie); vider(); } });
   return true;
 }
@@ -103,7 +103,7 @@ function lire() {
   if (!etat.catalogue.programmes) { installerDefauts(etat.catalogue); ecrire(); } // programmes livrés par défaut
   if (!etat.reponses) { ajouterReponses(etat); etat.reponses = 1; ecrire(); } // réponses pour le parent (ajoutées sans rien effacer)
   if (!etat.reglages.annee) { etat.reglages.annee = anneeScolaire().nom; ecrire(); }
-  if (nettoyerEnfants(etat)) ecrire();
+  // (démo : la tour modifie directement les enfants, rien à rattraper ici ; en ligne, voir demarrer)
   for (const f of etat.familles) for (const e of f.enfants) if (!e.annee) { e.annee = etat.reglages.annee; e.archives = e.archives || []; ecrire(); }
   return etat;
 }
@@ -248,6 +248,23 @@ export function retirerMatiereNiveau(id, niveau) {
   c.objectifs = c.objectifs.filter((o) => !(o.niveau === niveau && o.matiere === id));
   const p = c.programmes[niveau]; if (p && p.publie && p.publie.matieres) delete p.publie.matieres[id];
   nettoyerEnfants(); ecrire();
+}
+// Une matière qui apparaît pour la classe d'un enfant (publiée par la tour) lui est ajoutée toute seule,
+// sauf si le parent l'avait retirée exprès. e.vues = les matières de sa classe déjà connues de l'enfant.
+function ajouterNouvelles(e0) {
+  const s = e0 || lire(); let change = false;
+  for (const f of s.familles || []) for (const e of f.enfants || []) {
+    if (!Array.isArray(e.matieres) || !cycleDe(e.niveau)) continue;
+    const ici = matieresDuNiveau(e.niveau);
+    if (e.programme !== 'perso') {
+      let nouvelles;
+      if (e.vues && e.vues.n === e.niveau) nouvelles = ici.filter((m) => !e.vues.m.includes(m));
+      else { const pub = Object.keys((programmeNiveau(e.niveau).publie || {}).matieres || {}); nouvelles = ici.filter((m) => pub.includes(m)); } // première fois : les matières publiées
+      const aj = nouvelles.filter((m) => !e.matieres.includes(m)); if (aj.length) { e.matieres = e.matieres.concat(aj); change = true; }
+    }
+    if (!e.vues || e.vues.n !== e.niveau || e.vues.m.join() !== ici.join()) { e.vues = { n: e.niveau, m: ici }; change = true; }
+  }
+  return change;
 }
 // Un enfant ne garde que les matières qui existent pour sa classe (et celles créées par sa famille)
 function nettoyerEnfants(e0) {

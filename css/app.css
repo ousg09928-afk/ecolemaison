@@ -447,3 +447,14 @@ body.tour{background:#F4F6FB}
 .rep-zone.vu .rep-voile{opacity:0;pointer-events:none}
 .rep-zone:focus-visible{outline:3px solid var(--bleu,#2F5BEA);outline-offset:2px}
 .rep-apercu{color:#166534;font-weight:600}
+
+/* Tour : une matière modifiable (classe, et « Toutes les matières ») */
+.mat-ligne{border:1px solid #E6EAF3;border-radius:14px;background:#fff}
+.mat-ligne>summary{list-style:none;display:flex;align-items:center;gap:10px;padding:10px 12px;cursor:pointer;min-height:44px;box-sizing:border-box}
+.mat-ligne>summary::-webkit-details-marker{display:none}
+.mat-ligne .mat-nom{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.mat-ligne[open]>summary .lien{visibility:hidden}
+.mat-ligne .mat-form{padding:0 12px 12px}
+.entree.couleur{width:56px;padding:4px;height:44px}
+@media (max-width:560px){.mat-ligne>summary .small.muted{display:none}}
+.mat-ligne>summary>.ligne{flex-wrap:nowrap}

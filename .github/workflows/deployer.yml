@@ -1,0 +1,76 @@
+# Déploiement sur Cloudflare (voir README, « Mettre l'app en ligne »). Secrets : CLOUDFLARE_API_TOKEN, ADMIN_KEY, GOOGLE_CLIENT_ID et GOOGLE_CLIENT_SECRET (facultatifs).
+name: Déployer sur Cloudflare
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['*.md', 'tests/**']
+  workflow_dispatch:
+concurrency: deployer
+jobs:
+  deployer:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      ADMIN_KEY: ${{ secrets.ADMIN_KEY }}
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+    steps:
+      - name: Vérifier les secrets
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "Pas encore de secret CLOUDFLARE_API_TOKEN : rien à déployer (la démo reste sur GitHub Pages)." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ ${#ADMIN_KEY} -lt 16 ]; then echo "::error::Secret ADMIN_KEY manquant ou trop court (16 caractères minimum) : c'est la clé de votre tour"; exit 1; fi
+          echo "PRET=oui" >> $GITHUB_ENV
+      - uses: actions/checkout@v5
+        if: env.PRET == 'oui'
+      - uses: actions/setup-node@v5
+        if: env.PRET == 'oui'
+        with:
+          node-version: 22
+      - name: Compte Cloudflare
+        if: env.PRET == 'oui'
+        run: |
+          ACC=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/accounts | jq -r '.result[0].id // empty')
+          [ -n "$ACC" ] || { echo "::error::Jeton refusé : vérifiez CLOUDFLARE_API_TOKEN (un jeton « Create Token », pas la « Global API Key »)"; exit 1; }
+          SUB=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/accounts/$ACC/workers/subdomain | jq -r '.result.subdomain // empty')
+          if [ -z "$SUB" ]; then
+            SUB="eam-$(echo $ACC | cut -c1-8)"
+            curl -s -X PUT -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" -d "{\"subdomain\":\"$SUB\"}" https://api.cloudflare.com/client/v4/accounts/$ACC/workers/subdomain > /dev/null
+          fi
+          echo "CLOUDFLARE_ACCOUNT_ID=$ACC" >> $GITHUB_ENV
+          echo "APP=https://ecole-a-la-maison.$SUB.workers.dev" >> $GITHUB_ENV
+      - name: Base D1
+        if: env.PRET == 'oui'
+        run: |
+          ID=$(npx wrangler@4 d1 list --json | jq -r '.[] | select(.name=="ecole-a-la-maison") | .uuid')
+          if [ -z "$ID" ]; then npx wrangler@4 d1 create ecole-a-la-maison > /dev/null || { echo "::error::Base D1 impossible à créer : ajoutez le droit Account → D1 : Edit au jeton"; exit 1; }; ID=$(npx wrangler@4 d1 list --json | jq -r '.[] | select(.name=="ecole-a-la-maison") | .uuid'); fi
+          sed -i "s/^database_id = .*/database_id = \"$ID\"/" wrangler.toml
+          npx wrangler@4 d1 execute ecole-a-la-maison --remote --file=server/schema.sql -y
+      - name: Publier
+        if: env.PRET == 'oui'
+        run: |
+          npx wrangler@4 deploy
+          printf '%s' "$ADMIN_KEY" | npx wrangler@4 secret put ADMIN_KEY > /dev/null
+          if ! npx wrangler@4 secret list 2>/dev/null | grep -q '"CHIFFRE"'; then
+            openssl rand -base64 48 | tr -d '\n' | npx wrangler@4 secret put CHIFFRE > /dev/null
+          fi
+          if [ -n "$GOOGLE_CLIENT_ID" ] && [ -n "$GOOGLE_CLIENT_SECRET" ]; then
+            printf '%s' "$GOOGLE_CLIENT_ID" | npx wrangler@4 secret put GOOGLE_CLIENT_ID > /dev/null
+            printf '%s' "$GOOGLE_CLIENT_SECRET" | npx wrangler@4 secret put GOOGLE_CLIENT_SECRET > /dev/null
+            echo "DRIVE=oui" >> $GITHUB_ENV
+          else echo "::notice::Google Drive pas encore configuré (secrets GOOGLE_CLIENT_ID et GOOGLE_CLIENT_SECRET) : tout marche, sans la copie sur le Drive des familles."; fi
+          for i in $(seq 1 40); do curl -sf "$APP/api/sante" > /dev/null && break; sleep 5; done
+          curl -sf "$APP/api/sante" > /dev/null || { echo "::error::L'app ne répond pas à $APP"; exit 1; }
+      - name: Résumé
+        if: env.PRET == 'oui'
+        run: |
+          {
+            echo "## L'app est en ligne"
+            echo ""
+            echo "- App des familles : $APP/"
+            echo "- Tour de contrôle : $APP/tour/ (connexion avec votre clé ADMIN_KEY)"
+            echo "- Google Drive des familles : ${DRIVE:-pas encore configuré}"
+            echo "- Adresse de retour à donner à Google (Clients → URI de redirection autorisé) : $APP/api/drive/retour"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
